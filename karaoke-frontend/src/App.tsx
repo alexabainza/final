@@ -9,14 +9,23 @@ import { Footer } from "./components/landing/footer"
 interface AnalysisResult {
   success: boolean
   timestamp: string
+  mode?: string
   scores: {
+    mode?: string
     overall_score: number
     accuracy_percent: number
     avg_error_semitones: number
-    abs_error_semitones: number
-    correlation: number
-    rmse_semitones: number
+    abs_error_semitones?: number
+    correlation?: number
+    rmse_semitones?: number
     total_compared_frames: number
+    // Relative mode specific metrics
+    direction_accuracy?: number
+    interval_correlation?: number
+    interval_accuracy?: number
+    contour_correlation?: number
+    octave_offset?: number
+    significant_movements?: number
   }
   interpretation: {
     overall_assessment: string
@@ -27,11 +36,17 @@ interface AnalysisResult {
     strengths: string[]
     weaknesses: string[]
     detailed_metrics: {
+      scoring_mode?: string
       pitch_accuracy: string
       average_pitch_error: string
-      pitch_tendency: string
-      melody_correlation: string
+      pitch_tendency?: string
+      melody_correlation?: string
       frames_analyzed: number
+      // Relative mode specific
+      direction_accuracy?: string
+      interval_correlation?: string
+      interval_accuracy?: string
+      octave_offset?: string
     }
     detailed_insights?: string
   }
@@ -45,6 +60,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [error, setError] = useState<string>("")
+  const [scoringMode, setScoringMode] = useState<'relative' | 'absolute'>('relative')
 
   const handleAnalyze = async (quick = false) => {
     if (!originalFile || !userFile) {
@@ -70,6 +86,7 @@ export default function Home() {
       const formData = new FormData()
       formData.append("original_audio", originalFile)
       formData.append("user_audio", userFile)
+      formData.append("mode", scoringMode)
 
       const endpoint = quick ? "/analyze/quick" : "/analyze"
       const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}${endpoint}`, {
@@ -115,8 +132,10 @@ export default function Home() {
                 userFile={userFile}
                 loading={loading}
                 error={error}
+                scoringMode={scoringMode}
                 onOriginalFileChange={setOriginalFile}
                 onUserFileChange={setUserFile}
+                onScoringModeChange={setScoringMode}
                 onAnalyze={handleAnalyze}
               />
             </div>

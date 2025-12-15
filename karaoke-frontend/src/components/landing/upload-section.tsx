@@ -1,5 +1,5 @@
 "use client"
-import { Upload, Music, Mic2, Sparkles } from "lucide-react"
+import { Upload, Music, Mic2, Sparkles, Target, TrendingUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
@@ -8,8 +8,10 @@ interface UploadSectionProps {
   userFile: File | null
   loading: boolean
   error: string
+  scoringMode: 'relative' | 'absolute'
   onOriginalFileChange: (file: File | null) => void
   onUserFileChange: (file: File | null) => void
+  onScoringModeChange: (mode: 'relative' | 'absolute') => void
   onAnalyze: (quick: boolean) => void
 }
 
@@ -18,8 +20,10 @@ export function UploadSection({
   userFile,
   loading,
   error,
+  scoringMode,
   onOriginalFileChange,
   onUserFileChange,
+  onScoringModeChange,
   onAnalyze,
 }: UploadSectionProps) {
   return (
@@ -79,6 +83,68 @@ export function UploadSection({
                 cursor-pointer border-2 border-dashed border-border hover:border-primary/50 rounded-xl p-6 bg-muted/30 transition-colors"
             />
             {userFile && <p className="mt-2 text-sm text-primary font-medium">✓ Selected: {userFile.name}</p>}
+          </div>
+        </div>
+
+        {/* Scoring Mode Selection */}
+        <div className="space-y-3 pt-2">
+          <label className="text-sm font-semibold flex items-center gap-2 text-foreground">
+            <Target className="w-4 h-4 text-primary" />
+            Scoring Mode
+          </label>
+          <div className="grid gap-3">
+            {/* Relative Mode */}
+            <label className={`relative flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
+              scoringMode === 'relative'
+                ? 'border-primary bg-primary/5 shadow-sm'
+                : 'border-border hover:border-primary/50 bg-muted/30'
+            }`}>
+              <input
+                type="radio"
+                name="scoringMode"
+                value="relative"
+                checked={scoringMode === 'relative'}
+                onChange={(e) => onScoringModeChange(e.target.value as 'relative' | 'absolute')}
+                className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+              />
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-primary" />
+                  <span className="font-semibold text-foreground">Relative Mode</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">Recommended</span>
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Focuses on melodic contour and pitch changes. Perfect if you sing in a different octave than the original.
+                  Evaluates how well you follow the melody's ups and downs.
+                </p>
+              </div>
+            </label>
+
+            {/* Absolute Mode */}
+            <label className={`relative flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all ${
+              scoringMode === 'absolute'
+                ? 'border-primary bg-primary/5 shadow-sm'
+                : 'border-border hover:border-primary/50 bg-muted/30'
+            }`}>
+              <input
+                type="radio"
+                name="scoringMode"
+                value="absolute"
+                checked={scoringMode === 'absolute'}
+                onChange={(e) => onScoringModeChange(e.target.value as 'relative' | 'absolute')}
+                className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+              />
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Target className="w-4 h-4 text-primary" />
+                  <span className="font-semibold text-foreground">Absolute Mode</span>
+                </div>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Traditional pitch-perfect scoring. Requires matching exact notes and octaves.
+                  Choose this for stricter replication criteria and perfect pitch assessment.
+                </p>
+              </div>
+            </label>
           </div>
         </div>
 

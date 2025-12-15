@@ -28,3 +28,7 @@ Thumbs.db
 .claude_config.json
 *.claude
 
+# Upload, download, and temp files
+*uploads/
+*audio/
+*results/

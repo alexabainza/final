@@ -115,17 +115,40 @@ def generate_gemini_interpretation(scores, visualization_base64=None):
         return generate_fallback_interpretation(scores)
 
     try:
-        # Prepare the prompt for Gemini
-        prompt = f"""You are an expert vocal coach analyzing a karaoke performance. Based on the following metrics, provide a detailed, personalized, and encouraging analysis.
+        # Determine scoring mode
+        mode = scores.get('mode', 'absolute')
+        is_relative = mode == 'relative'
 
-**Performance Metrics:**
+        # Prepare mode-specific metrics for the prompt
+        if is_relative:
+            metrics_text = f"""**Performance Metrics (Relative Mode - Octave-Independent):**
+- Overall Score: {scores['overall_score']:.1f}/100
+- Direction Accuracy: {scores.get('direction_accuracy', 0):.1f}% (following melodic ups/downs)
+- Interval Correlation: {scores.get('interval_correlation', 0):.3f} (pitch change similarity, 0-1 scale)
+- Interval Accuracy: {scores.get('interval_accuracy', 0):.1f}% (matching jump sizes within 1 semitone)
+- Pitch Accuracy: {scores['accuracy_percent']:.1f}% (notes within ±0.5 semitones after octave adjustment)
+- Average Pitch Error: {scores['avg_error_semitones']:+.2f} semitones (after octave normalization)
+- Octave Offset: {scores.get('octave_offset', 0):+.1f} octaves (singer's range vs original)
+- Contour Correlation: {scores.get('contour_correlation', 0):.3f} (overall melody shape match)
+- Frames Analyzed: {scores['total_compared_frames']}
+
+**Note:** This is RELATIVE mode scoring, which focuses on melodic contour rather than absolute pitch. The singer may be in a different octave than the original."""
+        else:
+            metrics_text = f"""**Performance Metrics (Absolute Mode - Traditional):**
 - Overall Score: {scores['overall_score']:.1f}/100
 - Pitch Accuracy: {scores['accuracy_percent']:.1f}% (notes within ±0.5 semitones)
 - Average Pitch Error: {scores['avg_error_semitones']:+.2f} semitones (positive = sharp, negative = flat)
-- Absolute Pitch Error: {scores['abs_error_semitones']:.2f} semitones
-- Melody Correlation: {scores['correlation']:.3f} (0-1 scale, how well melody contour matches)
-- RMSE: {scores['rmse_semitones']:.2f} semitones
+- Absolute Pitch Error: {scores.get('abs_error_semitones', 0):.2f} semitones
+- Melody Correlation: {scores.get('correlation', 0):.3f} (0-1 scale, how well melody contour matches)
+- RMSE: {scores.get('rmse_semitones', 0):.2f} semitones
 - Frames Analyzed: {scores['total_compared_frames']}
+
+**Note:** This is ABSOLUTE mode scoring, which requires matching exact pitches and octaves."""
+
+        # Prepare the prompt for Gemini
+        prompt = f"""You are an expert vocal coach analyzing a karaoke performance. Based on the following metrics, provide a detailed, personalized, and encouraging analysis.
+
+{metrics_text}
 
 **Task:**
 Provide a comprehensive analysis in the following JSON format:
@@ -149,10 +172,24 @@ Provide a comprehensive analysis in the following JSON format:
 
 **Guidelines:**
 - Be warm, encouraging, and constructive
-- Use the metrics to make specific observations
+- Use the metrics to make specific observations"""
+
+        # Add mode-specific guidelines
+        if is_relative:
+            prompt += """
+- For RELATIVE mode: Focus on melodic contour following, not absolute pitch matching
+- If direction accuracy is high (>85%), praise their ability to follow the melody
+- If interval correlation is high (>0.7), emphasize good pitch change matching
+- If octave offset is significant (>0.8 octaves), acknowledge their different vocal range positively
+- Remember: This mode evaluates melody following, not perfect pitch replication"""
+        else:
+            prompt += """
+- For ABSOLUTE mode: Emphasize pitch precision and exact note matching
 - If pitch accuracy is high (>80%), emphasize strengths
 - If correlation is high (>0.7), praise melody tracking
-- If avg_error shows a tendency (>0.3 sharp or <-0.3 flat), mention it with helpful tips
+- If avg_error shows a tendency (>0.3 sharp or <-0.3 flat), mention it with helpful tips"""
+
+        prompt += """
 - Make suggestions practical and actionable
 - Use musical terminology when appropriate but keep it accessible
 - Remember this is meant to be fun - karaoke is about enjoyment!
@@ -210,14 +247,27 @@ Analyze these visualizations and incorporate insights about:
 
         interpretation = json.loads(result_text)
 
-        # Add detailed metrics
-        interpretation['detailed_metrics'] = {
-            "pitch_accuracy": f"{scores['accuracy_percent']:.1f}%",
-            "average_pitch_error": f"{scores['avg_error_semitones']:+.2f} semitones",
-            "pitch_tendency": "Sharp" if scores['avg_error_semitones'] > 0.3 else "Flat" if scores['avg_error_semitones'] < -0.3 else "Centered",
-            "melody_correlation": f"{scores['correlation']:.3f}",
-            "frames_analyzed": scores['total_compared_frames']
-        }
+        # Add detailed metrics based on mode
+        if is_relative:
+            interpretation['detailed_metrics'] = {
+                "scoring_mode": "Relative (Octave-Independent)",
+                "direction_accuracy": f"{scores.get('direction_accuracy', 0):.1f}%",
+                "interval_correlation": f"{scores.get('interval_correlation', 0):.3f}",
+                "interval_accuracy": f"{scores.get('interval_accuracy', 0):.1f}%",
+                "pitch_accuracy": f"{scores['accuracy_percent']:.1f}%",
+                "octave_offset": f"{scores.get('octave_offset', 0):+.1f} octaves",
+                "average_pitch_error": f"{scores['avg_error_semitones']:+.2f} semitones",
+                "frames_analyzed": scores['total_compared_frames']
+            }
+        else:
+            interpretation['detailed_metrics'] = {
+                "scoring_mode": "Absolute (Traditional)",
+                "pitch_accuracy": f"{scores['accuracy_percent']:.1f}%",
+                "average_pitch_error": f"{scores['avg_error_semitones']:+.2f} semitones",
+                "pitch_tendency": "Sharp" if scores['avg_error_semitones'] > 0.3 else "Flat" if scores['avg_error_semitones'] < -0.3 else "Centered",
+                "melody_correlation": f"{scores.get('correlation', 0):.3f}",
+                "frames_analyzed": scores['total_compared_frames']
+            }
 
         interpretation['overall_score'] = f"{scores['overall_score']:.1f}/100"
 
@@ -237,7 +287,10 @@ def generate_fallback_interpretation(scores):
     overall_score = scores['overall_score']
     accuracy = scores['accuracy_percent']
     avg_error = scores['avg_error_semitones']
-    correlation = scores['correlation']
+
+    # Determine mode
+    mode = scores.get('mode', 'absolute')
+    is_relative = mode == 'relative'
 
     # Overall assessment
     if overall_score >= 90:
@@ -258,67 +311,107 @@ def generate_fallback_interpretation(scores):
 
     feedback = []
     suggestions = []
-
-    # Pitch accuracy feedback
-    if accuracy >= 80:
-        feedback.append(f"Excellent pitch accuracy ({accuracy:.1f}%)! You're hitting notes very precisely.")
-    elif accuracy >= 60:
-        feedback.append(f"Good pitch accuracy ({accuracy:.1f}%). Most of your notes are close to the target.")
-        suggestions.append("Practice with a piano or tuner app to improve pitch precision")
-    else:
-        feedback.append(f"Pitch accuracy needs improvement ({accuracy:.1f}%). Focus on matching the original notes.")
-        suggestions.append("Start with simpler songs in your comfortable vocal range")
-
-    # Sharp/Flat tendency
-    if abs(avg_error) > 0.5:
-        if avg_error > 0:
-            feedback.append(f"You tend to sing sharp (about {avg_error:.2f} semitones higher).")
-            suggestions.append("Try relaxing your throat and singing slightly lower")
-        else:
-            feedback.append(f"You tend to sing flat (about {abs(avg_error):.2f} semitones lower).")
-            suggestions.append("Focus on breath support and aim slightly higher")
-
-    # Melody tracking
-    if correlation >= 0.8:
-        feedback.append(f"Excellent melody tracking! You're following the tune beautifully.")
-    elif correlation >= 0.6:
-        feedback.append(f"Good melody tracking. You're capturing the overall shape.")
-        suggestions.append("Pay closer attention to melodic jumps and intervals")
-
     strengths = []
     weaknesses = []
 
-    if accuracy >= 70:
-        strengths.append("Strong pitch accuracy")
-    elif accuracy <= 50 and accuracy > 30:
-        strengths.append("Moderate pitch accuracy")
-        weaknesses.append("Needs improvement in pitch accuracy")
-    else:
-        weaknesses.append("Slight pitch accuracy")
+    if is_relative:
+        # Relative mode feedback
+        direction_accuracy = scores.get('direction_accuracy', 0)
+        interval_correlation = scores.get('interval_correlation', 0)
+        interval_accuracy = scores.get('interval_accuracy', 0)
+        octave_offset = scores.get('octave_offset', 0)
 
-    if correlation >= 0.7:
-        strengths.append("Good melody tracking")
-    elif correlation <= 0.4 and correlation > 0.2:
-        strengths.append("Moderate melody tracking")
-        weaknesses.append("Needs improvement in melody tracking")
-    else:
-        weaknesses.append("Slight melody tracking")
+        # Octave offset feedback
+        if abs(octave_offset) >= 0.8:
+            octave_dir = "lower" if octave_offset < 0 else "higher"
+            feedback.append(f"Your vocal range is about {abs(octave_offset):.1f} octaves {octave_dir} than the original, which is perfectly fine!")
 
-    return {
-        "overall_assessment": overall_assessment,
-        "performance_level": performance_level,
-        "overall_score": f"{overall_score:.1f}/100",
-        "feedback": feedback,
-        "suggestions": suggestions if suggestions else ["Keep practicing - you're improving!"],
-        "strengths": strengths if strengths else ["You're learning!"],
-        "weaknesses": weaknesses if weaknesses else ["Keep up the good work!"],
-        "detailed_metrics": {
+        # Direction accuracy
+        if direction_accuracy >= 90:
+            feedback.append(f"Excellent melodic direction matching ({direction_accuracy:.1f}%)!")
+            strengths.append("Strong melodic direction following")
+        elif direction_accuracy >= 75:
+            feedback.append(f"Great melodic direction ({direction_accuracy:.1f}%).")
+            strengths.append("Good melodic direction")
+        elif direction_accuracy >= 60:
+            feedback.append(f"Good melodic direction ({direction_accuracy:.1f}%).")
+            suggestions.append("Focus on the melodic contour - when does the pitch go up vs down?")
+        else:
+            feedback.append(f"Melodic direction needs work ({direction_accuracy:.1f}%).")
+            suggestions.append("Try humming the melody first to internalize the pitch movements")
+            weaknesses.append("Melodic direction tracking")
+
+        # Interval correlation
+        if interval_correlation >= 0.75:
+            strengths.append("Outstanding interval matching")
+        elif interval_correlation >= 0.5:
+            suggestions.append("Work on making your pitch jumps match the original more precisely")
+        else:
+            weaknesses.append("Interval accuracy")
+
+        detailed_metrics = {
+            "scoring_mode": "Relative (Octave-Independent)",
+            "direction_accuracy": f"{direction_accuracy:.1f}%",
+            "interval_correlation": f"{interval_correlation:.3f}",
+            "interval_accuracy": f"{interval_accuracy:.1f}%",
+            "pitch_accuracy": f"{accuracy:.1f}%",
+            "octave_offset": f"{octave_offset:+.1f} octaves",
+            "average_pitch_error": f"{avg_error:+.2f} semitones",
+            "frames_analyzed": scores['total_compared_frames']
+        }
+    else:
+        # Absolute mode feedback
+        correlation = scores.get('correlation', 0)
+
+        # Pitch accuracy feedback
+        if accuracy >= 80:
+            feedback.append(f"Excellent pitch accuracy ({accuracy:.1f}%)!")
+            strengths.append("Strong pitch accuracy")
+        elif accuracy >= 60:
+            feedback.append(f"Good pitch accuracy ({accuracy:.1f}%).")
+            suggestions.append("Practice with a piano or tuner app to improve pitch precision")
+        else:
+            feedback.append(f"Pitch accuracy needs improvement ({accuracy:.1f}%).")
+            suggestions.append("Start with simpler songs in your comfortable vocal range")
+            weaknesses.append("Pitch accuracy")
+
+        # Sharp/Flat tendency
+        if abs(avg_error) > 0.5:
+            if avg_error > 0:
+                feedback.append(f"You tend to sing sharp (about {avg_error:.2f} semitones higher).")
+                suggestions.append("Try relaxing your throat and singing slightly lower")
+            else:
+                feedback.append(f"You tend to sing flat (about {abs(avg_error):.2f} semitones lower).")
+                suggestions.append("Focus on breath support and aim slightly higher")
+
+        # Melody tracking
+        if correlation >= 0.8:
+            feedback.append(f"Excellent melody tracking!")
+            strengths.append("Good melody tracking")
+        elif correlation >= 0.6:
+            feedback.append(f"Good melody tracking.")
+            suggestions.append("Pay closer attention to melodic jumps and intervals")
+        else:
+            weaknesses.append("Melody tracking")
+
+        detailed_metrics = {
+            "scoring_mode": "Absolute (Traditional)",
             "pitch_accuracy": f"{accuracy:.1f}%",
             "average_pitch_error": f"{avg_error:+.2f} semitones",
             "pitch_tendency": "Sharp" if avg_error > 0.3 else "Flat" if avg_error < -0.3 else "Centered",
             "melody_correlation": f"{correlation:.3f}",
             "frames_analyzed": scores['total_compared_frames']
         }
+
+    return {
+        "overall_assessment": overall_assessment,
+        "performance_level": performance_level,
+        "overall_score": f"{overall_score:.1f}/100",
+        "feedback": feedback if feedback else ["Keep practicing!"],
+        "suggestions": suggestions if suggestions else ["Keep practicing - you're improving!"],
+        "strengths": strengths if strengths else ["You're learning!"],
+        "weaknesses": weaknesses if weaknesses else ["Keep up the good work!"],
+        "detailed_metrics": detailed_metrics
     }
 
 
@@ -361,6 +454,11 @@ def analyze_karaoke():
         original_file = request.files['original_audio']
         user_file = request.files['user_audio']
 
+        # Get scoring mode (default to 'relative')
+        mode = request.form.get('mode', 'relative').lower()
+        if mode not in ['relative', 'absolute']:
+            mode = 'relative'
+
         if original_file.filename == '' or user_file.filename == '':
             return jsonify({"error": "No files selected"}), 400
 
@@ -381,12 +479,12 @@ def analyze_karaoke():
         user_file.save(user_path)
 
         print(f"\n{'='*60}")
-        print(f"Analyzing: {user_filename}")
+        print(f"Analyzing: {user_filename} (mode: {mode})")
         print(f"{'='*60}")
 
-        # Run karaoke analysis
+        # Run karaoke analysis with specified mode
         scorer = KaraokeScorer(original_path, user_path)
-        scores, fig = scorer.run_analysis()
+        scores, fig = scorer.run_analysis(mode=mode)
 
         # Convert visualization to base64
         visualization_base64 = None
@@ -408,6 +506,7 @@ def analyze_karaoke():
         response = {
             "success": True,
             "timestamp": timestamp,
+            "mode": mode,
             "scores": scores,
             "interpretation": interpretation,
             "visualization": visualization_base64,
@@ -433,6 +532,11 @@ def analyze_karaoke_quick():
 
         original_file = request.files['original_audio']
         user_file = request.files['user_audio']
+
+        # Get scoring mode (default to 'relative')
+        mode = request.form.get('mode', 'relative').lower()
+        if mode not in ['relative', 'absolute']:
+            mode = 'relative'
 
         if not allowed_file(original_file.filename) or not allowed_file(user_file.filename):
             return jsonify({
@@ -463,7 +567,7 @@ def analyze_karaoke_quick():
             orig_times, orig_midi, user_times, user_midi
         )
 
-        scores = scorer.calculate_scores(aligned_orig, aligned_user)
+        scores = scorer.calculate_scores(aligned_orig, aligned_user, mode=mode)
 
         # Generate Gemini interpretation (without visualization)
         interpretation = generate_gemini_interpretation(scores)
@@ -477,6 +581,7 @@ def analyze_karaoke_quick():
 
         return jsonify({
             "success": True,
+            "mode": mode,
             "scores": scores,
             "interpretation": interpretation,
             "ai_powered": bool(GEMINI_API_KEY)

@@ -289,7 +289,7 @@ class KaraokeScorer:
             print(f"  Error during interpolation: {e}")
             return np.array([]), np.array([]), np.array([])
 
-    def calculate_scores(self, orig_midi, kara_midi):
+    def calculate_scores(self, orig_midi, kara_midi, mode='relative'):
         """
         STEP 5: Calculate scoring metrics
 
@@ -317,12 +317,22 @@ class KaraokeScorer:
            - Overall error metric in semitones
            - Penalizes large errors more than small ones
 
+        Parameters:
+        -----------
+        orig_midi : np.array
+            Original MIDI values
+        kara_midi : np.array
+            Karaoke MIDI values
+        mode : str
+            'absolute' - Traditional scoring with octave penalties
+            'relative' - Relative pitch tracking, focuses on melodic contour (DEFAULT)
+
         Returns:
         --------
         scores : dict
             Dictionary containing all calculated metrics
         """
-        print("\nCalculating scores...")
+        print(f"\nCalculating scores (mode: {mode})...")
 
         # Only compare where both have valid pitches
         valid_mask = ~np.isnan(orig_midi) & ~np.isnan(kara_midi)
@@ -333,6 +343,15 @@ class KaraokeScorer:
             print("  WARNING: No valid comparison points!")
             return None
 
+        if mode == 'relative':
+            return self._calculate_relative_scores(orig_valid, kara_valid)
+        else:
+            return self._calculate_absolute_scores(orig_valid, kara_valid)
+
+    def _calculate_absolute_scores(self, orig_valid, kara_valid):
+        """
+        Traditional absolute pitch scoring (with octave penalties)
+        """
         # Calculate pitch difference (error)
         pitch_diff = kara_valid - orig_valid
 
@@ -365,6 +384,7 @@ class KaraokeScorer:
         )
 
         scores = {
+            'mode': 'absolute',
             'accuracy_percent': accuracy_percent,
             'avg_error_semitones': avg_error,
             'abs_error_semitones': abs_error,
@@ -372,6 +392,108 @@ class KaraokeScorer:
             'rmse_semitones': rmse,
             'overall_score': overall_score,
             'total_compared_frames': len(orig_valid)
+        }
+
+        return scores
+
+    def _calculate_relative_scores(self, orig_valid, kara_valid):
+        """
+        Relative pitch scoring - focuses on melodic contour, removes octave penalties
+
+        This method evaluates how well the user follows the pitch changes and melodic
+        shape rather than hitting exact notes. Perfect for users with different vocal
+        ranges who can't hit the same octave as the original singer.
+
+        Key differences from absolute scoring:
+        1. Octave differences are removed/normalized
+        2. Focus on pitch intervals (changes) rather than absolute pitches
+        3. Direction matching (going up/down with the melody)
+        4. Contour correlation on the melody shape
+        """
+        print("  Using RELATIVE pitch tracking (octave-independent)")
+
+        # Step 1: Remove octave differences by finding the median offset
+        # This shifts the user's pitch to be in a similar octave range as the original
+        raw_diff = kara_valid - orig_valid
+        median_offset = np.median(raw_diff)
+
+        # Normalize to nearest octave (12 semitones = 1 octave)
+        octave_offset = np.round(median_offset / 12.0) * 12
+        kara_normalized = kara_valid - octave_offset
+
+        print(f"  Detected octave offset: {octave_offset/12:.1f} octaves ({octave_offset:.1f} semitones)")
+
+        # Step 2: Calculate pitch intervals (changes between consecutive notes)
+        # This captures the melodic contour - how the pitch moves
+        orig_intervals = np.diff(orig_valid)
+        kara_intervals = np.diff(kara_normalized)
+
+        # Step 3: Direction matching - does user go up when original goes up?
+        # Sign of interval: positive = going up, negative = going down, ~0 = staying same
+        direction_threshold = 0.3  # semitones - ignore tiny movements
+
+        orig_direction = np.sign(orig_intervals)
+        kara_direction = np.sign(kara_intervals)
+
+        # Only consider significant movements
+        significant_movements = np.abs(orig_intervals) > direction_threshold
+
+        if np.sum(significant_movements) > 0:
+            direction_matches = orig_direction[significant_movements] == kara_direction[significant_movements]
+            direction_accuracy = 100 * np.mean(direction_matches)
+        else:
+            direction_accuracy = 100.0  # No significant movements to judge
+
+        # Step 4: Interval correlation - how similar are the pitch changes?
+        if len(orig_intervals) > 1:
+            interval_correlation, _ = pearsonr(orig_intervals, kara_intervals)
+        else:
+            interval_correlation = 0.0
+
+        # Step 5: Normalized pitch accuracy (after removing octave offset)
+        pitch_diff_normalized = kara_normalized - orig_valid
+        threshold = 0.5  # semitones
+        accurate_notes = np.abs(pitch_diff_normalized) <= threshold
+        accuracy_percent = 100 * np.mean(accurate_notes)
+
+        # Step 6: Average error after normalization
+        avg_error = np.mean(pitch_diff_normalized)
+        abs_error = np.mean(np.abs(pitch_diff_normalized))
+
+        # Step 7: Interval matching accuracy
+        # How close are the interval sizes? (regardless of exact pitch)
+        interval_diff = np.abs(kara_intervals - orig_intervals)
+        interval_accuracy = 100 * np.mean(interval_diff <= 1.0)  # Within 1 semitone
+
+        # Step 8: Overall contour correlation (on normalized pitches)
+        if len(orig_valid) > 1:
+            contour_correlation, _ = pearsonr(orig_valid, kara_normalized)
+        else:
+            contour_correlation = 0.0
+
+        # Step 9: Calculate overall score for relative mode
+        # Emphasize direction matching and interval correlation over absolute accuracy
+        overall_score = (
+            0.35 * direction_accuracy +                    # 35% - Following melodic direction
+            0.25 * (100 * max(0, interval_correlation)) +  # 25% - Interval similarity
+            0.20 * interval_accuracy +                      # 20% - Interval size matching
+            0.15 * accuracy_percent +                       # 15% - Note accuracy (less weight)
+            0.05 * (100 * max(0, contour_correlation))     # 5% - Overall contour
+        )
+
+        scores = {
+            'mode': 'relative',
+            'overall_score': overall_score,
+            'direction_accuracy': direction_accuracy,
+            'interval_correlation': interval_correlation,
+            'interval_accuracy': interval_accuracy,
+            'accuracy_percent': accuracy_percent,
+            'avg_error_semitones': avg_error,
+            'abs_error_semitones': abs_error,
+            'contour_correlation': contour_correlation,
+            'octave_offset': octave_offset / 12.0,  # in octaves
+            'total_compared_frames': len(orig_valid),
+            'significant_movements': int(np.sum(significant_movements))
         }
 
         return scores
@@ -431,9 +553,44 @@ class KaraokeScorer:
 
         # Add score summary as text
         if scores:
-            score_text = f"""
-                KARAOKE SCORE SUMMARY
-                {'='*40}
+            mode = scores.get('mode', 'absolute')
+
+            if mode == 'relative':
+                score_text = f"""
+                KARAOKE SCORE SUMMARY (RELATIVE MODE - Octave Independent)
+                {'='*60}
+                Overall Score: {scores['overall_score']:.1f}/100
+
+                🎵 MELODIC CONTOUR ANALYSIS:
+                Direction Accuracy: {scores['direction_accuracy']:.1f}%
+                (going up/down with the melody)
+
+                Interval Correlation: {scores['interval_correlation']:.3f}
+                (similarity of pitch changes)
+
+                Interval Accuracy: {scores['interval_accuracy']:.1f}%
+                (matching interval sizes within 1 semitone)
+
+                📊 PITCH DETAILS:
+                Pitch Accuracy: {scores['accuracy_percent']:.1f}%
+                (within ±0.5 semitones after octave adjustment)
+
+                Octave Offset: {scores['octave_offset']:+.1f} octaves
+                (your vocal range vs. original)
+
+                Average Error: {scores['avg_error_semitones']:+.2f} semitones
+                {'(singing sharp)' if scores['avg_error_semitones'] > 0 else '(singing flat)' if scores['avg_error_semitones'] < 0 else '(perfect!)'}
+
+                Contour Correlation: {scores['contour_correlation']:.3f}
+                (overall melody shape match)
+
+                Significant Melodic Movements: {scores['significant_movements']}
+                Frames Compared: {scores['total_compared_frames']}
+                """
+            else:
+                score_text = f"""
+                KARAOKE SCORE SUMMARY (ABSOLUTE MODE - Traditional)
+                {'='*60}
                 Overall Score: {scores['overall_score']:.1f}/100
 
                 Pitch Accuracy: {scores['accuracy_percent']:.1f}%
@@ -450,12 +607,12 @@ class KaraokeScorer:
                 RMSE: {scores['rmse_semitones']:.2f} semitones
 
                 Frames Compared: {scores['total_compared_frames']}
-            """
+                """
             print(score_text)
 
         return fig
 
-    def run_analysis(self):
+    def run_analysis(self, mode='relative'):
         """
         MAIN WORKFLOW: Run the complete karaoke scoring analysis
 
@@ -466,9 +623,16 @@ class KaraokeScorer:
         4. Align the sequences
         5. Calculate scores
         6. Visualize results
+
+        Parameters:
+        -----------
+        mode : str
+            'relative' (default) - Octave-independent, focuses on melodic contour
+            'absolute' - Traditional scoring with octave penalties
         """
         print("="*60)
         print("KARAOKE SCORING SYSTEM")
+        print(f"Scoring Mode: {mode.upper()}")
         print("="*60)
 
         # Step 1: Load audio
@@ -496,7 +660,7 @@ class KaraokeScorer:
 
         # Step 5: Calculate scores
         print("\n[6/6] Calculating scores...")
-        scores = self.calculate_scores(aligned_orig, aligned_kara)
+        scores = self.calculate_scores(aligned_orig, aligned_kara, mode=mode)
 
         # Step 6: Plot results
         if scores:
