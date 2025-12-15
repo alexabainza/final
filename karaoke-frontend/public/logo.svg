@@ -1,0 +1,24 @@
+<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background circle with gradient -->
+  <circle cx="24" cy="24" r="24" fill="url(#gradient1)"/>
+  
+  <!-- Microphone icon -->
+  <path d="M24 8C21.7909 8 20 9.79086 20 12V20C20 22.2091 21.7909 24 24 24C26.2091 24 28 22.2091 28 20V12C28 9.79086 26.2091 8 24 8Z" fill="white"/>
+  <path d="M16 18V20C16 24.4183 19.5817 28 24 28C28.4183 28 32 24.4183 32 20V18" stroke="white" stroke-width="2" stroke-linecap="round"/>
+  <path d="M24 28V34M24 34H20M24 34H28" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Sound waves -->
+  <path d="M34 16C34 16 35 17 35 20C35 23 34 24 34 24" stroke="white" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>
+  <path d="M14 16C14 16 13 17 13 20C13 23 14 24 14 24" stroke="white" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>
+  
+  <!-- Checkmark accent -->
+  <circle cx="36" cy="14" r="6" fill="#10B981"/>
+  <path d="M34 14L35.5 15.5L38 13" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <defs>
+    <linearGradient id="gradient1" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+</svg>
