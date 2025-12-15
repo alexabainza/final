@@ -3,15 +3,18 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.interpolate import interp1d
 from scipy.stats import pearsonr
+from scipy.ndimage import median_filter
+from concurrent.futures import ThreadPoolExecutor
 import warnings
 warnings.filterwarnings('ignore')
 
 class KaraokeScorer:
     """
     A comprehensive karaoke scoring system that analyzes pitch accuracy.
+    Includes vocal separation and noise filtering for improved accuracy.
     """
 
-    def __init__(self, original_path, karaoke_path):
+    def __init__(self, original_path, karaoke_path, enable_vocal_separation=True, enable_noise_reduction=True, quick_mode=False):
         """
         Initialize the scorer with audio file paths.
 
@@ -21,24 +24,175 @@ class KaraokeScorer:
             Path to the original song file
         karaoke_path : str
             Path to the karaoke performance file
+        enable_vocal_separation : bool, optional
+            Enable vocal separation to isolate vocals from instrumentals (default: True)
+        enable_noise_reduction : bool, optional
+            Enable noise reduction filtering (default: True)
+        quick_mode : bool, optional
+            Enable quick mode for faster processing with slightly reduced accuracy (default: False)
         """
         self.original_path = original_path
         self.karaoke_path = karaoke_path
-        self.sample_rate = 22050  # Standard sample rate for audio analysis
+        self.quick_mode = quick_mode
+
+        # Sample rate: Lower for quick mode for faster processing
+        self.sample_rate = 16000 if quick_mode else 22050
+
+        # Preprocessing settings
+        self.enable_vocal_separation = enable_vocal_separation
+        self.enable_noise_reduction = enable_noise_reduction
+
+        # HPSS margin: Less aggressive in quick mode for faster processing
+        self.hpss_margin = 2.0 if quick_mode else 3.0
+
+        # Pitch detection parameters
+        self.hop_length = 1024 if quick_mode else 512  # Larger hop = fewer frames = faster
+        self.frame_length = 4096 if quick_mode else 2048
+
+        # Check for optional advanced vocal separation libraries
+        self.has_spleeter = self._check_spleeter()
+
+    def _check_spleeter(self):
+        """Check if Spleeter is available for advanced vocal separation"""
+        try:
+            import spleeter
+            return True
+        except ImportError:
+            return False
+
+    def separate_vocals(self, y, sr):
+        """
+        Separate vocals from instrumental using Harmonic-Percussive Source Separation (HPSS)
+
+        This technique separates audio into:
+        - Harmonic component: Sustained tones (vocals, melodic instruments)
+        - Percussive component: Transient sounds (drums, beats)
+
+        For vocals, we primarily want the harmonic component.
+
+        Parameters:
+        -----------
+        y : np.array
+            Audio time series
+        sr : int
+            Sample rate
+
+        Returns:
+        --------
+        vocals : np.array
+            Isolated vocal/harmonic audio
+        """
+        print("  🎤 Separating vocals from instrumentals...")
+
+        # Use HPSS to separate harmonics (vocals/melodic) from percussion
+        y_harmonic, y_percussive = librosa.effects.hpss(y, margin=self.hpss_margin)
+
+        # Further enhance vocals by focusing on the vocal frequency range
+        # Apply a band-pass filter to focus on vocal frequencies (80 Hz - 1000 Hz core range)
+        # This helps remove very low bass and very high frequencies
+        stft = librosa.stft(y_harmonic)
+        freqs = librosa.fft_frequencies(sr=sr)
+
+        # Create a mask emphasizing vocal frequencies
+        vocal_freq_min = 80   # Lowest fundamental frequency for vocals
+        vocal_freq_max = 3000 # Upper range including harmonics
+
+        freq_mask = (freqs >= vocal_freq_min) & (freqs <= vocal_freq_max)
+        freq_mask = freq_mask[:, np.newaxis]  # Reshape for broadcasting
+
+        # Apply frequency mask
+        stft_vocal = stft * freq_mask
+
+        # Convert back to time domain
+        vocals = librosa.istft(stft_vocal)
+
+        # Ensure same length as original
+        if len(vocals) < len(y):
+            vocals = np.pad(vocals, (0, len(y) - len(vocals)))
+        elif len(vocals) > len(y):
+            vocals = vocals[:len(y)]
+
+        print(f"  ✓ Vocal separation complete")
+        return vocals
+
+    def reduce_noise(self, y, sr):
+        """
+        Reduce background noise using spectral gating
+
+        This technique:
+        1. Estimates noise profile from quiet sections
+        2. Removes frequencies that match the noise profile
+        3. Preserves the vocal signal
+
+        Parameters:
+        -----------
+        y : np.array
+            Audio time series
+        sr : int
+            Sample rate
+
+        Returns:
+        --------
+        y_clean : np.array
+            Noise-reduced audio
+        """
+        print("  🔇 Reducing background noise...")
+
+        # Compute Short-Time Fourier Transform (STFT)
+        stft = librosa.stft(y)
+        magnitude, phase = np.abs(stft), np.angle(stft)
+
+        # Estimate noise floor from quietest 10% of frames
+        frame_energy = np.sum(magnitude ** 2, axis=0)
+        noise_threshold = np.percentile(frame_energy, 10)
+        noise_frames = frame_energy < noise_threshold
+
+        # Estimate noise profile from quiet frames
+        if np.sum(noise_frames) > 0:
+            noise_profile = np.median(magnitude[:, noise_frames], axis=1, keepdims=True)
+        else:
+            # If no quiet frames, use minimum across all frames
+            noise_profile = np.min(magnitude, axis=1, keepdims=True)
+
+        # Apply spectral gating
+        # Reduce magnitude where it's close to noise profile
+        noise_gate_factor = 2.0  # Multiplicative factor for noise threshold
+        mask = magnitude > (noise_profile * noise_gate_factor)
+
+        # Soft masking for smoother transitions
+        soft_mask = np.clip(magnitude / (noise_profile * noise_gate_factor + 1e-8), 0, 1) ** 2
+
+        # Apply mask
+        magnitude_clean = magnitude * soft_mask
+
+        # Reconstruct audio
+        stft_clean = magnitude_clean * np.exp(1j * phase)
+        y_clean = librosa.istft(stft_clean)
+
+        # Ensure same length
+        if len(y_clean) < len(y):
+            y_clean = np.pad(y_clean, (0, len(y) - len(y_clean)))
+        elif len(y_clean) > len(y):
+            y_clean = y_clean[:len(y)]
+
+        print(f"  ✓ Noise reduction complete")
+        return y_clean
 
     def load_audio(self, file_path):
         """
-        STEP 1: Load audio file and convert to mono
+        STEP 1: Load audio file and apply preprocessing
 
         What happens here:
         - Loads the audio file
         - Converts to mono (single channel) if stereo
         - Resamples to our standard sample rate (22050 Hz)
+        - [Optional] Separates vocals from instrumentals
+        - [Optional] Reduces background noise
 
         Returns:
         --------
         y : np.array
-            Audio time series (amplitude values)
+            Audio time series (amplitude values), preprocessed
         sr : int
             Sample rate (samples per second)
         """
@@ -47,6 +201,22 @@ class KaraokeScorer:
         duration = len(y) / sr
         print(f"  Duration: {duration:.2f} seconds")
         print(f"  Sample rate: {sr} Hz")
+
+        # Apply preprocessing if enabled
+        original_y = y.copy()
+
+        if self.enable_vocal_separation:
+            y = self.separate_vocals(y, sr)
+
+        if self.enable_noise_reduction:
+            y = self.reduce_noise(y, sr)
+
+        if self.enable_vocal_separation or self.enable_noise_reduction:
+            # Calculate signal quality improvement
+            orig_rms = np.sqrt(np.mean(original_y ** 2))
+            processed_rms = np.sqrt(np.mean(y ** 2))
+            print(f"  📊 Signal processing: RMS {orig_rms:.4f} → {processed_rms:.4f}")
+
         return y, sr
 
     def extract_pitch(self, y, sr):
@@ -87,15 +257,15 @@ class KaraokeScorer:
             fmin=65,      # Minimum frequency (C2)
             fmax=2093,    # Maximum frequency (C7)
             sr=sr,
-            frame_length=2048,
-            hop_length=512
+            frame_length=self.frame_length,
+            hop_length=self.hop_length
         )
 
         # Create time array for each pitch measurement
         times = librosa.frames_to_time(
             np.arange(len(f0)),
             sr=sr,
-            hop_length=512
+            hop_length=self.hop_length
         )
 
         # Create a mask for voiced segments (where pitch is detected)
@@ -191,8 +361,8 @@ class KaraokeScorer:
         time_start = max(orig_times[0], kara_times[0])
         time_end = min(orig_times[-1], kara_times[-1])
 
-        # Create common time grid (every 50ms)
-        time_step = 0.05  # 50 milliseconds
+        # Create common time grid (coarser in quick mode for faster processing)
+        time_step = 0.1 if self.quick_mode else 0.05  # 100ms vs 50ms
         common_times = np.arange(time_start, time_end, time_step)
 
         print(f"  Time range: {time_start:.2f}s to {time_end:.2f}s")
@@ -617,7 +787,7 @@ class KaraokeScorer:
         MAIN WORKFLOW: Run the complete karaoke scoring analysis
 
         This orchestrates all the steps:
-        1. Load both audio files
+        1. Load both audio files (in parallel for speed)
         2. Extract pitches from both
         3. Convert to MIDI notes
         4. Align the sequences
@@ -633,14 +803,20 @@ class KaraokeScorer:
         print("="*60)
         print("KARAOKE SCORING SYSTEM")
         print(f"Scoring Mode: {mode.upper()}")
+        if self.quick_mode:
+            print("⚡ Quick Mode: ON (faster processing, slightly reduced accuracy)")
         print("="*60)
 
-        # Step 1: Load audio
-        print("\n[1/6] Loading audio files...")
-        orig_y, orig_sr = self.load_audio(self.original_path)
-        kara_y, kara_sr = self.load_audio(self.karaoke_path)
+        # Step 1: Load audio files in parallel for faster processing
+        print("\n[1/6] Loading audio files in parallel...")
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            future_orig = executor.submit(self.load_audio, self.original_path)
+            future_kara = executor.submit(self.load_audio, self.karaoke_path)
 
-        # Step 2: Extract pitch
+            orig_y, orig_sr = future_orig.result()
+            kara_y, kara_sr = future_kara.result()
+
+        # Step 2: Extract pitch from both files (could also parallelize, but pitch extraction is CPU-heavy)
         print("\n[2/6] Extracting pitch from original...")
         orig_f0, orig_times, orig_voiced = self.extract_pitch(orig_y, orig_sr)
 

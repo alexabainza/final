@@ -9,39 +9,7 @@ import { FeedbackCard } from "./feedback"
 import { SuggestionsCard } from "./suggestions"
 import { MetricsCard } from "./metrics"
 import { VisualizationCard } from "./visualization"
-
-interface AnalysisResult {
-  success: boolean
-  timestamp: string
-  scores: {
-    overall_score: number
-    accuracy_percent: number
-    avg_error_semitones: number
-    abs_error_semitones: number
-    correlation: number
-    rmse_semitones: number
-    total_compared_frames: number
-  }
-  interpretation: {
-    overall_assessment: string
-    performance_level: string
-    overall_score: string
-    feedback: string[]
-    suggestions: string[]
-    strengths: string[]
-    weaknesses: string[]
-    detailed_metrics: {
-      pitch_accuracy: string
-      average_pitch_error: string
-      pitch_tendency: string
-      melody_correlation: string
-      frames_analyzed: number
-    }
-    detailed_insights?: string
-  }
-  visualization?: string
-  ai_powered: boolean
-}
+import type { AnalysisResult } from "@/lib/types"
 
 interface ResultsViewProps {
   result: AnalysisResult

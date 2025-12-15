@@ -308,6 +308,10 @@ def analyze_karaoke():
         if mode not in ['relative', 'absolute']:
             mode = 'relative'
 
+        # Get preprocessing options (default to enabled)
+        enable_vocal_separation = request.form.get('vocal_separation', 'true').lower() == 'true'
+        enable_noise_reduction = request.form.get('noise_reduction', 'true').lower() == 'true'
+
         # Validate filenames
         if original_file.filename == '' or user_file.filename == '':
             return jsonify({
@@ -331,8 +335,13 @@ def analyze_karaoke():
         original_file.save(original_path)
         user_file.save(user_path)
 
-        # Run karaoke analysis with specified mode
-        scorer = KaraokeScorer(original_path, user_path)
+        # Run karaoke analysis with specified mode and preprocessing options
+        scorer = KaraokeScorer(
+            original_path,
+            user_path,
+            enable_vocal_separation=enable_vocal_separation,
+            enable_noise_reduction=enable_noise_reduction
+        )
         scores, fig = scorer.run_analysis(mode=mode)
 
         # Generate AI interpretation
@@ -393,6 +402,10 @@ def analyze_karaoke_quick():
         if mode not in ['relative', 'absolute']:
             mode = 'relative'
 
+        # Get preprocessing options (default to enabled)
+        enable_vocal_separation = request.form.get('vocal_separation', 'true').lower() == 'true'
+        enable_noise_reduction = request.form.get('noise_reduction', 'true').lower() == 'true'
+
         if not allowed_file(original_file.filename) or not allowed_file(user_file.filename):
             return jsonify({
                 "error": f"Invalid file format. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
@@ -406,8 +419,14 @@ def analyze_karaoke_quick():
         original_file.save(original_path)
         user_file.save(user_path)
 
-        # Run analysis without visualization
-        scorer = KaraokeScorer(original_path, user_path)
+        # Run analysis without visualization (with preprocessing and quick mode enabled)
+        scorer = KaraokeScorer(
+            original_path,
+            user_path,
+            enable_vocal_separation=enable_vocal_separation,
+            enable_noise_reduction=enable_noise_reduction,
+            quick_mode=True  # Enable quick mode for faster processing
+        )
 
         # Load and process audio
         orig_y, orig_sr = scorer.load_audio(original_path)

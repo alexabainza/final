@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { CheckCircle2, AlertCircle } from "lucide-react"
+import { CheckCircle2, AlertCircle, BicepsFlexed, EarOff } from "lucide-react"
 
 interface StrengthsWeaknessesProps {
   strengths: string[]
@@ -22,8 +22,9 @@ export function StrengthsWeaknesses({ strengths, weaknesses }: StrengthsWeakness
             <Badge
               key={idx}
               variant="secondary"
-              className="bg-success/10 text-success border-success/20 px-3 py-1.5 text-sm font-medium"
+              className="bg-success/10 text-success border-success/20 p-4 py-1.5 text-sm font-medium"
             >
+              <BicepsFlexed className="w-4 h-4 mr-2 inline-block shrink-0" />
               {strength}
             </Badge>
           ))}
@@ -42,8 +43,9 @@ export function StrengthsWeaknesses({ strengths, weaknesses }: StrengthsWeakness
             <Badge
               key={idx}
               variant="secondary"
-              className="bg-warning/10 text-warning border-warning/20 px-3 py-1.5 text-sm font-medium"
+              className="bg-warning/10 text-warning border-warning/20 p-4 py-1.5 text-sm font-medium"
             >
+              <EarOff className="w-4 h-4 mr-2 inline-block shrink-0" />
               {weakness}
             </Badge>
           ))}

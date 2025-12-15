@@ -56,7 +56,8 @@ export function UploadSection({
                 file:text-sm file:font-semibold
                 file:bg-primary file:text-primary-foreground
                 hover:file:bg-primary/90 file:transition-colors
-                cursor-pointer border-2 border-dashed border-border hover:border-primary/50 rounded-xl p-6 bg-muted/30 transition-colors"
+                cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 border-2 border-dashed border-border hover:border-primary/50 rounded-xl p-6 bg-muted/30 transition-colors"
+              disabled={loading}
             />
             {originalFile && <p className="mt-2 text-sm text-primary font-medium">✓ Selected: {originalFile.name}</p>}
           </div>
@@ -80,7 +81,8 @@ export function UploadSection({
                 file:text-sm file:font-semibold
                 file:bg-primary file:text-primary-foreground
                 hover:file:bg-primary/90 file:transition-colors
-                cursor-pointer border-2 border-dashed border-border hover:border-primary/50 rounded-xl p-6 bg-muted/30 transition-colors"
+                cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 border-2 border-dashed border-border hover:border-primary/50 rounded-xl p-6 bg-muted/30 transition-colors"
+              disabled={loading}
             />
             {userFile && <p className="mt-2 text-sm text-primary font-medium">✓ Selected: {userFile.name}</p>}
           </div>
@@ -105,7 +107,8 @@ export function UploadSection({
                 value="relative"
                 checked={scoringMode === 'relative'}
                 onChange={(e) => onScoringModeChange(e.target.value as 'relative' | 'absolute')}
-                className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+                className="mt-1 h-4 w-4 text-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={loading}
               />
               <div className="flex-1">
                 <div className="flex items-center gap-2">
@@ -132,7 +135,8 @@ export function UploadSection({
                 value="absolute"
                 checked={scoringMode === 'absolute'}
                 onChange={(e) => onScoringModeChange(e.target.value as 'relative' | 'absolute')}
-                className="mt-1 h-4 w-4 text-primary focus:ring-primary"
+                className="mt-1 h-4 w-4 text-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={loading}
               />
               <div className="flex-1">
                 <div className="flex items-center gap-2">
